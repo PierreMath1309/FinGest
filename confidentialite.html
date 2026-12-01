@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinGest — Confidentialité</title>
+<style>
+:root{--ink:#0C2340;--ink-2:#3E5C7E;--line:#E2ECF8;--bg:#F4F9FF}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,system-ui,sans-serif;padding:32px 16px}
+main{max-width:640px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:24px;padding:28px 22px}
+h1{font-family:Georgia,serif;font-weight:500;margin:0 0 6px}h2{font-size:17px;margin:24px 0 4px}p,li{color:var(--ink-2)}
+</style>
+</head>
+<body>
+<main>
+<h1>FinGest — confidentialité et conditions</h1>
+<p>FinGest est une application personnelle de gestion de budget, utilisée par une seule personne : son propriétaire. Elle n'est ni vendue, ni proposée au public.</p>
+<h2>Données traitées</h2>
+<ul>
+<li>Soldes et mouvements des comptes bancaires du propriétaire, lus avec son accord via Enable Banking (open banking PSD2), en lecture seule.</li>
+<li>Saisies manuelles : dépenses, rentrées, abonnements, budgets.</li>
+</ul>
+<h2>Où sont les données</h2>
+<p>Elles sont stockées uniquement sur le téléphone du propriétaire. Le serveur de synchronisation ne conserve rien durablement : il relaie les demandes et garde au plus une heure les informations de connexion pendant l'autorisation bancaire.</p>
+<h2>Partage</h2>
+<p>Aucune donnée n'est vendue ni partagée. Si le propriétaire utilise l'assistant IA, un résumé de ses finances est envoyé à l'API d'Anthropic pour générer la réponse.</p>
+<h2>Retrait de l'accord</h2>
+<p>L'accès bancaire peut être retiré à tout moment depuis FinGest (« Déconnecter ») ou depuis l'application de la banque.</p>
+</main>
+</body>
+</html>
