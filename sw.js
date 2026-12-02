@@ -1,5 +1,5 @@
 // FinGest — service worker : l'app fonctionne hors-ligne, mises à jour récupérées en priorité.
-const CACHE = 'fingest-v2';
+const CACHE = 'fingest-v3';
 const ASSETS = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'confidentialite.html'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

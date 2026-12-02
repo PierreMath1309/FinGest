@@ -7,7 +7,7 @@
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.9.0/+esm';
 const KEY = 'fingest.v1';
-const VERSION = '2.0';
+const VERSION = '2.1';
 
 /* ================= Utilitaires ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -574,6 +574,7 @@ function pageHome() {
     <div class="chart spark" data-chart="spark"></div>
   </div>
   ${linkedAccounts().filter(a => a.link.expired || (a.link.valid_until && dayDiff(todayISO(), a.link.valid_until.slice(0, 10)) <= 7)).slice(0, 1).map(a => `<button class="rec high" style="display:block;width:100%;text-align:left;margin-top:12px" data-act="bankPicker"><div class="tag">Accès bancaire</div><h4>${a.link.expired ? `Reconnecte ${esc(a.link.bank)}` : `L'accès à ${esc(a.link.bank)} expire bientôt`}</h4><p>Touche ici pour renouveler ton accord (quelques secondes avec ${/belfius/i.test(a.link.bank) ? 'Belfius Mobile ou itsme' : 'ton app bancaire'}).</p></button>`).join('')}
+  ${linkedAccounts().filter(a => !a.link.expired && a.link.error).slice(0, 1).map(a => `<a class="rec mid" style="display:block;margin-top:12px" href="#comptes"><div class="tag">Synchronisation</div><h4>${esc(a.link.bank)} : synchro incomplète</h4><p>${esc(a.link.error)}</p></a>`).join('')}
   ${todayCard()}
   ${(() => { const D = daily(); const hot = Object.entries(S.budgets || {}).filter(([c, b]) => (D.catSpent[c] || 0) / b >= 0.9).slice(0, 2); return hot.map(([c, b]) => `<a class="rec ${(D.catSpent[c] || 0) > b ? 'high' : 'mid'}" style="display:block;margin-top:10px" href="#budget"><div class="tag">Budget ${esc(CATS[c].label)}</div><h4>${(D.catSpent[c] || 0) > b ? `Dépassé de ${money((D.catSpent[c] || 0) - b, false)}` : `${pct((D.catSpent[c] || 0) / b)} utilisé`}</h4><p>${money(D.catSpent[c] || 0, false)} sur ${money(b, false)} ce mois-ci.</p></a>`).join(''); })()}
 
@@ -836,9 +837,9 @@ function pageComptes() {
       : a.source === 'demo' ? '<span class="status demo">Données démo</span>' : a.source === 'csv' ? '<span class="status ok">Import CSV</span>' : a.source === 'ia' ? '<span class="status ok">Capture IA</span>' : '<span class="status">Saisie manuelle</span>';
     return `<div class="card"><div class="row">${bankBadge(a)}<div class="grow"><div style="font-weight:800">${esc(a.name)}</div><div class="muted" style="font-size:13px">${esc(a.bank)}${L?.iban ? ' · ' + esc(L.iban.slice(-4).padStart(8, '•')) : a.syncedAt ? ' · mis à jour le ' + shortDate(a.syncedAt) : ''}</div></div><div class="serif num" style="font-size:20px">${money(balance(a.id))}</div></div>
     <div class="row between" style="margin-top:12px">${st}</div>
-    ${L?.error && !L.expired ? `<p class="neg" style="font-size:12.5px;margin:8px 2px 0">${esc(L.error)}</p>` : ''}
+    ${L?.error ? `<p class="neg" style="font-size:12.5px;margin:8px 2px 0">${esc(L.error)}</p>` : ''}
     <div class="chips" style="margin-top:12px;flex-wrap:wrap">${L
-      ? `${L.expired ? `<button class="pill on" data-act="bankPicker">${ico('link', 'sm')} Reconnecter</button>` : ''}<button class="pill" data-act="unlink" data-id="${a.id}">${ico('close', 'sm')} Déconnecter</button>`
+      ? `${L.expired ? `<button class="pill on" data-act="bankPicker">${ico('link', 'sm')} Reconnecter</button>` : ''}<button class="pill" data-act="diagnose" data-id="${a.id}">${ico('search', 'sm')} Diagnostic</button><button class="pill" data-act="unlink" data-id="${a.id}">${ico('close', 'sm')} Déconnecter</button>`
       : `<button class="pill" data-act="editAcc" data-id="${a.id}">${ico('edit', 'sm')} Solde</button>${a.bank !== 'Trade Republic' ? `<button class="pill" data-act="importCSV" data-id="${a.id}">${ico('upload', 'sm')} Importer un CSV</button>` : ''}<button class="pill" data-act="scan" data-id="${a.id}">${ico('camera', 'sm')} Capture (IA)</button>`}</div>
     ${L ? '' : `<p class="muted" style="font-size:12.5px;margin:10px 2px 0">${BANK_STYLE[a.bank]?.note || ''}</p>`}</div>`;
   }).join('')}`;
@@ -1197,8 +1198,8 @@ async function syncApi(path, opts = {}) {
     const msg = data?.error === 'unauthorized' ? 'Code secret du serveur incorrect.'
       : data?.error === 'not_configured' ? "Le serveur n'est pas encore configuré (clé Enable Banking ou stockage KV)."
       : r.status === 429 ? 'La banque limite le nombre de synchronisations. Réessaie dans quelques heures.'
-      : (typeof data?.message === 'string' && data.message) || (typeof data?.detail === 'string' && data.detail) || `Erreur ${r.status}`;
-    const e = new Error(msg); e.status = r.status; e.own = own; throw e;
+      : [typeof data?.message === 'string' && data.message, typeof data?.error === 'string' && data.error !== data?.message && data.error, typeof data?.detail === 'string' && data.detail].filter(Boolean).join(' · ') || `Erreur ${r.status}`;
+    const e = new Error(`${msg} (${r.status})`); e.status = r.status; e.own = own; e.data = data; throw e;
   }
   return data;
 }
@@ -1249,24 +1250,55 @@ function mergeBankTx(a, rows) {
   a.link.lastTx = lastDate;
   return added;
 }
-async function syncAccount(a) {
-  const L = a.link;
-  const bal = await syncApi(`/accounts/${encodeURIComponent(L.uid)}/balances`);
-  const from = L.lastTx ? iso(new Date(parseISO(L.lastTx).getTime() - 7 * 86400e3)) : iso(new Date(Date.now() - 90 * 86400e3));
+// Une session est vraiment expirée seulement si la banque/Enable Banking le dit ; les autres erreurs se réessaient.
+const isExpiredError = e => !e.own && [401, 403].includes(e.status) && /session|consent|expir|revok|closed|authoriz/i.test(e.message + ' ' + JSON.stringify(e.data || {}));
+const daysAgoISO = n => iso(new Date(Date.now() - n * 86400e3));
+async function fetchTransactions(uid, from) {
   const rows = [];
   let ck = null, pages = 0;
   do {
-    const q = new URLSearchParams({ date_from: from }); if (ck) q.set('continuation_key', ck);
-    const r = await syncApi(`/accounts/${encodeURIComponent(L.uid)}/transactions?${q}`);
+    const q = new URLSearchParams(from ? { date_from: from } : {}); if (ck) q.set('continuation_key', ck);
+    const r = await syncApi(`/accounts/${encodeURIComponent(uid)}/transactions${q.toString() ? '?' + q : ''}`);
     rows.push(...(r.transactions || []));
     ck = r.continuation_key;
   } while (ck && ++pages < 25);
-  const n = mergeBankTx(a, rows);
-  const b = pickBalance(bal.balances);
+  return rows;
+}
+async function syncAccount(a) {
+  const L = a.link, uid = L.uid;
+  // 1) Mouvements : si la banque refuse la période demandée, on réessaie plus court.
+  const tries = L.lastTx ? [iso(new Date(parseISO(L.lastTx).getTime() - 7 * 86400e3)), daysAgoISO(30), null] : [daysAgoISO(90), daysAgoISO(60), daysAgoISO(30), null];
+  let rows = null, txErr = null;
+  for (const from of tries) {
+    try { rows = await fetchTransactions(uid, from); txErr = null; break; }
+    catch (e) { txErr = e; if (isExpiredError(e) || e.own || e.status === 429 || !e.status) break; }
+  }
+  // 2) Solde : indépendant des mouvements.
+  let b = NaN, balErr = null;
+  try { b = pickBalance((await syncApi(`/accounts/${encodeURIComponent(uid)}/balances`)).balances); }
+  catch (e) { balErr = e; }
+  if (!rows && !isFinite(b)) throw txErr || balErr;
+  const n = rows ? mergeBankTx(a, rows) : 0;
   if (isFinite(b)) a.opening = round2(b - sum(S.transactions.filter(t => t.acc === a.id).map(t => t.amount)));
-  L.lastSync = Date.now(); L.error = null; L.expired = false;
+  L.lastSync = Date.now(); L.expired = false;
+  L.error = txErr ? `Mouvements : ${txErr.message}` : balErr ? `Solde : ${balErr.message}` : null;
   a.syncedAt = todayISO(); a.source = 'bank';
   return n;
+}
+// Diagnostic lisible : état de la session, du solde et des mouvements (sans afficher de montants).
+async function diagnose(a) {
+  const L = a.link, lines = [];
+  const step = async (label, fn) => { try { lines.push(['ok', label, await fn()]); } catch (e) { lines.push(['ko', label, e.message]); } };
+  openSheet(`<div class="sheet-head"><h3>Diagnostic · ${esc(L.bank)}</h3><button class="icon-btn" data-act="closeAll" aria-label="Fermer">${ico('close')}</button></div><div id="dg-out"><div class="row" style="justify-content:center;gap:10px;padding:20px"><span class="typing"><i></i><i></i><i></i></span><span class="muted">Vérification…</span></div></div>`);
+  await step('Serveur', async () => { const r = await fetch(bankCfg().url.replace(/\/+$/, '') + '/health'); const d = await r.json(); return d.configured ? 'configuré' : 'NON configuré'; });
+  await step('Session', async () => { const s = await syncApi('/sessions/' + L.sid); return `${s.status || '?'}${s.access?.valid_until ? ' · valable jusqu\'au ' + shortDate(s.access.valid_until.slice(0, 10)) : ''} · ${(s.accounts || []).length} compte(s)${(s.accounts || []).includes(L.uid) ? '' : ' · ⚠ compte non trouvé dans la session'}`; });
+  await step('Solde', async () => { const r = await syncApi(`/accounts/${encodeURIComponent(L.uid)}/balances`); return `${(r.balances || []).length} solde(s) reçu(s) · types ${(r.balances || []).map(x => x.balance_type).join(', ') || '—'}`; });
+  for (const d of [90, 30]) await step(`Mouvements ${d} j`, async () => `${(await fetchTransactions(L.uid, daysAgoISO(d))).length} mouvement(s)`);
+  await step('Mouvements (sans date)', async () => `${(await fetchTransactions(L.uid, null)).length} mouvement(s)`);
+  const out = $('#dg-out'); if (!out) return;
+  out.innerHTML = `<div class="list">${lines.map(([s, l, m]) => `<div class="item"><div class="badge ${s === 'ok' ? 'in' : ''}" style="${s === 'ok' ? '' : 'background:var(--neg-bg);color:var(--neg)'}">${ico(s === 'ok' ? 'shield' : 'close')}</div><div class="grow"><div class="t">${esc(l)}</div><div class="s" style="white-space:normal">${esc(m)}</div></div></div>`).join('')}</div>
+    <p class="note" style="margin-top:12px">Fais une capture de cet écran pour l'envoyer : il ne contient ni montant ni identifiant.</p>
+    <button class="btn primary block" style="margin-top:12px" data-act="syncNow">${ico('repeat')} Réessayer la synchronisation</button>`;
 }
 let syncing = false;
 async function syncAll({ silent = false } = {}) {
@@ -1278,7 +1310,7 @@ async function syncAll({ silent = false } = {}) {
     try { added += await syncAccount(a); }
     catch (e) {
       a.link.error = e.message;
-      if (!e.own && [401, 403, 404, 422].includes(e.status)) a.link.expired = true;
+      a.link.expired = isExpiredError(e);
       errors.push(`${a.bank} : ${e.message}`);
     }
   }
@@ -1659,6 +1691,7 @@ const ACT = {
   syncSetup: syncSetupForm,
   bankPicker: () => { if (!bankCfg().url || !bankCfg().token) return syncSetupForm(); bankPicker(); },
   unlink: el => unlink(acc(el.dataset.id)),
+  diagnose: el => diagnose(acc(el.dataset.id)),
   editBudget: el => budgetForm(el.dataset.c),
   autoBudget: () => {
     const avgs = avgVarByCat(), b = {};
@@ -1765,6 +1798,13 @@ if (!S || !S.accounts) { S = seedDemo(); save(); }
 S.skipped = S.skipped || []; S.chat = S.chat || [];
 if (applyRecurring(S)) save();
 render();
+// v2.1 : les anciens « accès expiré » venaient d'une mauvaise interprétation des erreurs → on réessaie une fois.
+if (S.bank && !S.bank.v21) {
+  S.bank.v21 = true;
+  S.accounts.forEach(a => { if (a.link) a.link.expired = false; });
+  S.bank.lastSync = 0;
+  save();
+}
 // Retour de la banque, puis synchro automatique (au plus toutes les 6 h).
 checkPending().then(maybeAutoSync);
 try { navigator.storage?.persist?.(); } catch (e) { /* facultatif */ }
